@@ -12,4 +12,6 @@ public class Player {
     private Integer rating;
     private Integer waitingTime;
     private String difficulty;
+    private Integer rank;
+    private Integer gamesPlayed;
 }

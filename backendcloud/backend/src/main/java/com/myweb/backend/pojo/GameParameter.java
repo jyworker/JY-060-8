@@ -30,4 +30,11 @@ public class GameParameter {
     private String enemyDamageNormal;
     private String enemyDamageHard;
     private String enemySpeedHard;
+    private String newbieGamesThreshold;
+    private String bronzeRankMax;
+    private String silverRankMax;
+    private String goldRankMax;
+    private String crossRankWaitMultiplier;
+    private String baseRatingTolerance;
+    private String ratingTolerancePerSecond;
 }

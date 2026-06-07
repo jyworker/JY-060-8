@@ -18,8 +18,10 @@ public class MatchingController {
         Integer userId = Integer.parseInt(data.getFirst("user_id"));
         Integer rating = Integer.parseInt(data.getFirst("rating"));
         String difficulty = data.getFirst("difficulty");
+        String gamesPlayedStr = data.getFirst("games_played");
+        Integer gamesPlayed = gamesPlayedStr != null ? Integer.parseInt(gamesPlayedStr) : 0;
         System.out.println(userId + " " + rating);
-        return matchingService.addPlayer(userId, rating, difficulty);
+        return matchingService.addPlayer(userId, rating, difficulty, gamesPlayed);
     }
 
     @PostMapping("/player/remove/")

@@ -1,12 +1,13 @@
 package com.myweb.matchingsystem.service.impl.utils;
 
+import com.myweb.matchingsystem.config.MatchingStrategyConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
-import java.sql.SQLOutput;
+import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
@@ -15,19 +16,26 @@ import java.util.concurrent.locks.ReentrantLock;
 public class MatchingPool extends Thread{
 
     private ReentrantLock lock = new ReentrantLock();
-    private static List<Player> players = new ArrayList<>();
+    private List<Player> players = new ArrayList<>();
 
-    private static RestTemplate restTemplate;
-    private static final String startGameUrl = "http://127.0.0.1:4000/api/pkmatch/start/game/";
     @Autowired
-    public void setRestTemplate(RestTemplate restTemplate) {
-        MatchingPool.restTemplate = restTemplate;
+    private RestTemplate restTemplate;
+
+    @Autowired
+    private MatchingStrategyConfig strategyConfig;
+
+    private static final String startGameUrl = "http://127.0.0.1:4000/api/pkmatch/start/game/";
+
+    @PostConstruct
+    public void init() {
+        this.start();
     }
 
-    public void addPlayer(Integer userId, Integer rating, String difficulty) {
+    public void addPlayer(Integer userId, Integer rating, String difficulty, Integer gamesPlayed) {
         lock.lock();
         try {
-            players.add(new Player(userId, rating, 0, difficulty));
+            Integer rank = strategyConfig.getRankLevel(rating);
+            players.add(new Player(userId, rating, 0, difficulty, rank, gamesPlayed));
         } finally {
             lock.unlock();
         }
@@ -54,21 +62,54 @@ public class MatchingPool extends Thread{
         }
     }
 
+    private boolean isNewbie(Player player) {
+        MatchingStrategyConfig.StrategyParams params = strategyConfig.getParams();
+        return player.getGamesPlayed() < params.getNewbieGamesThreshold();
+    }
+
+    private int getRankDiff(Player a, Player b) {
+        return Math.abs(a.getRank() - b.getRank());
+    }
+
+    private int getAllowedRatingDiff(Player a, Player b) {
+        MatchingStrategyConfig.StrategyParams params = strategyConfig.getParams();
+        int rankDiff = getRankDiff(a, b);
+        int waitMultiplier = (rankDiff > 0) ? params.getCrossRankWaitMultiplier() : 1;
+        int minWaitingTime = Math.min(a.getWaitingTime(), b.getWaitingTime());
+        return params.getBaseRatingTolerance() + minWaitingTime * params.getRatingTolerancePerSecond() * waitMultiplier;
+    }
+
     private boolean checkMatch(Player a, Player b) {
-        int rating_minus = Math.abs(a.getRating() - b.getRating());
-        int a_time = a.getWaitingTime() * 10;
-        int b_time = b.getWaitingTime() * 10;
-        if (
-                a_time >= rating_minus && b_time >= rating_minus
-                && a.getDifficulty().equals(b.getDifficulty())
-        ) {
-            return true;
+        if (!a.getDifficulty().equals(b.getDifficulty())) {
+            return false;
         }
+
+        boolean aIsNewbie = isNewbie(a);
+        boolean bIsNewbie = isNewbie(b);
+        if (aIsNewbie != bIsNewbie) {
+            return false;
+        }
+
+        int ratingDiff = Math.abs(a.getRating() - b.getRating());
+        int allowedRatingDiff = getAllowedRatingDiff(a, b);
+
+        if (aIsNewbie && bIsNewbie) {
+            return ratingDiff <= allowedRatingDiff;
+        }
+
+        int rankDiff = getRankDiff(a, b);
+        if (rankDiff == 0) {
+            return ratingDiff <= allowedRatingDiff;
+        }
+
+        if (rankDiff == 1) {
+            return ratingDiff <= allowedRatingDiff;
+        }
+
         return false;
     }
 
     private void sendResult(Player a, Player b) {
-        //System.out.println("匹配成功:" + a.toString() + " " + b.toString());
         MultiValueMap<String, String> data = new LinkedMultiValueMap<>();
         data.add("a_id", a.getUserId().toString());
         data.add("b_id", b.getUserId().toString());
@@ -88,14 +129,12 @@ public class MatchingPool extends Thread{
                     used[j] = true;
                     continue;
                 }
-                System.out.println(a + " " + b);
-                if (checkMatch(a, b) && !a.getUserId().equals(b.getUserId())) {
+                if (checkMatch(a, b)) {
                     used[i] = true;
                     used[j] = true;
                     sendResult(a, b);
                     break;
                 }
-                
             }
         }
         List<Player> newPlayers = new ArrayList<>();
